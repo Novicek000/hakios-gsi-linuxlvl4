@@ -263,12 +263,15 @@ put "$work/surfaceflinger.rc" /system/etc/init/surfaceflinger.rc 0100644 0 0 sys
 # An APEX whose payload is EROFS with more than LZ4_0PADDING (big pclusters and on: Linux 5.13 and later) does not
 # mount on the kernels most phones have (5.4, 5.10), and apexd-bootstrap failing reboots the phone -- in Android 17's
 # GSI com.android.virt, Android's VMs, of no use to Darwin. Such an APEX is left out, unless the system needs it.
-apex_erofs() { # APEX: the EROFS incompatible features of its payload, 0 if it is no EROFS
+# One whose payload is any other EROFS stays, and is told of: Linux 4.19 has EROFS in staging alone, which refuses
+# LZ4_0PADDING (Linux 5.3), and a phone's 4.19 may have none at all. Google's Android 17 GSI has no such APEX: ext4 all.
+apex_erofs() { # APEX: the EROFS incompatible features of its payload, nothing if it is no EROFS
 	local apex=$1 w
 	case $apex in *.capex) unzip -p "$apex" original_apex > "$work/inner.apex" && apex=$work/inner.apex ;; esac
 	w=($( (unzip -p "$apex" apex_payload.img 2> /dev/null || true) | head -c 1112 | tail -c 88 | od -An -tu4 -v))
-	if [ "${w[0]:-0}" = 3774210530 ]; then echo "${w[20]}"; else echo 0; fi
+	if [ "${w[0]:-0}" = 3774210530 ]; then echo "${w[20]}"; fi
 }
+erofs=()
 for dir in /system/apex /system/system_ext/apex /system/product/apex; do
 	for a in $(ex "ls $dir" | tr -s ' ' '\n' | grep -E '\.c?apex$' || true); do
 		ex "dump $dir/$a $work/apex" > /dev/null
@@ -279,9 +282,15 @@ for dir in /system/apex /system/system_ext/apex /system/product/apex; do
 			esac
 			echo "rm $dir/$a" >> "$work/cmds"
 			echo "mkgsi.sh: left out $dir/$a (EROFS with features $f: Linux 5.13 and later)"
+		elif [ -n "$f" ]; then
+			erofs+=("$dir/$a")
 		fi
 	done
 done
+if [ ${#erofs[@]} != 0 ]; then
+	echo "mkgsi.sh: ${#erofs[@]} APEXes of $(basename "$BASE") are EROFS (${erofs[0]}...): this image wants Linux 5.4 or newer," \
+	    "and does not start on 4.19; Google's aosp_arm64, whose APEXes are ext4, does"
+fi
 rm -f "$work/apex" "$work/inner.apex"
 sign
 echo "mkgsi.sh: $OUT: $(( $(size_of "$OUT") / 1048576 )) MB, from $(basename "$BASE") with the machine of $DIR"

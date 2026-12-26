@@ -378,6 +378,35 @@ class Layers(unittest.TestCase):
         self.assertIn((GSI / 'image/darwin.cil').read_text(), text['/system/etc/selinux/plat_sepolicy.cil'])
         self.assertIn('com.android.build.system.os_version:17', raw['footer'])
 
+    def test_apexes_an_older_linux_does_not_mount(self):
+        """EROFS that 5.4 does not mount is left out, or stops the build; EROFS that 4.19 does not is told of; ext4 is neither"""
+        self.fakes()
+        # (the google() of these tests holds text, so an APEX is one here by its name, and this unzip knows its payload)
+        unzip = self.bin / 'unzip'
+        unzip.write_text(f'''#!{sys.executable}
+import struct, sys
+kind = open(sys.argv[2]).read()
+if kind == 'ext4': sys.stdout.buffer.write(bytes(1080) + b'\\x53\\xef' + bytes(4096))
+else: sys.stdout.buffer.write(bytes(1024) + struct.pack('<I', 0xe0f5e1e2) + bytes(76) + struct.pack('<I', int(kind)) + bytes(4096))
+''')
+        unzip.chmod(0o755)
+        out, script = self.tmp / 'gsi.img', GSI / 'image/mkgsi.sh'
+        virt, art, runtime = (f'/system/apex/com.android.{n}.apex' for n in ('virt', 'art', 'runtime'))
+
+        said = self.run_(bash(), script, self.google(**{virt: '3', art: 'ext4', runtime: 'ext4'}), out, self.machine())
+        self.assertIn(f'left out {virt} (EROFS with features 3', said)
+        self.assertNotIn('4.19', said)
+        text, _ = self.image(out)
+        self.assertNotIn(virt, text)
+        self.assertIn(art, text)
+
+        for features in ('0', '1'):
+            said = self.run_(bash(), script, self.google(**{art: features, runtime: 'ext4'}), out, self.machine())
+            self.assertRegex(said, r'1 APEXes of system\.img are EROFS .*art.*does not start on 4\.19')
+            self.assertIn(art, self.image(out)[0])
+
+        self.assertIn('it is needed', self.run_(bash(), script, self.google(**{runtime: '3'}), out, self.machine(), ok=False))
+
     def test_a_finished_image_is_read_back(self):
         self.fakes()
         out, m = self.tmp / 'gsi.img', self.machine()

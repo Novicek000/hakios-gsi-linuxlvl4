@@ -184,6 +184,14 @@ class Install(unittest.TestCase):
         self.props(**{'uname-r': '6.1.75-android14'})
         self.assertEqual(self.run_it('check')[0], 0)
 
+    def test_the_oldest_linux(self):
+        for release, line in (('4.19.157-perf-g0123abc', 'ok   Linux 4.19'), ('5.4.289-g0123abc', 'ok   Linux 5.4'),
+                              ('4.14.190', '--   Linux 4.14: 4.19 is the oldest')):
+            self.props(**{'uname-r': release})
+            code, said = self.run_it('check')[:2]
+            self.assertEqual(code, 0, said)
+            self.assertIn(line, said)
+
     def test_where_data_lies(self):
         def mounted(*lines):
             self.put_there('/proc/self/mountinfo', '\n'.join(lines) + '\n')

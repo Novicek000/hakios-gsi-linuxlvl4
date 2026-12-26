@@ -115,7 +115,7 @@ check() {   # [put]: with it, a GSI already there is in the way too
 	minor=${minor%%[!0-9]*}
 	if ! is_number "$major" || ! is_number "$minor"; then bad "Linux $linux: not a version"
 	elif [ -n "$pac" ] && [ $((major * 1000 + minor)) -lt 5013 ]; then bad "Linux $major.$minor on processors with pointer authentication: 5.13 is the first that lets a process turn its keys off"
-	elif [ $((major * 1000 + minor)) -lt 5004 ]; then note "Linux $major.$minor: 5.4 is the oldest a GSI was seen on"
+	elif [ $((major * 1000 + minor)) -lt 4019 ]; then note "Linux $major.$minor: 4.19 is the oldest this image's Android was started on"
 	else good "Linux $major.$minor"; fi
 	if is_number "$vendor" && [ "$vendor" -ge 31 ]; then good "a vendor partition of API $vendor"; else bad "a vendor partition of API ${vendor:-unknown}: 31 (Android 12) at least"; fi
 

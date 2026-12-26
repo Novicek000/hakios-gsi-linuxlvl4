@@ -5,7 +5,8 @@
 - A phone with an unlocked bootloader and dynamic partitions
 - An Android 12 vendor or newer
 - arm64, ARMv8.2 (Cortex-A55/A75) or newer
-- Linux 5.4 or newer; 5.13 or newer if the processor has pointer authentication
+- Linux 4.19 or newer; 5.13 or newer if the processor has pointer authentication. 4.19 was tried in an emulator, not on a
+  phone yet
 - 27 GB of free space
 - Wi-Fi: the phone downloads iOS (10.4 GB) from Apple
 - Your phone's stock firmware, in case something goes wrong

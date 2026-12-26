@@ -1254,7 +1254,8 @@ layer at a time, and what each layer needs is [gsi.md](gsi.md); this is what the
 - APEXes whose payload is EROFS with more than LZ4_0PADDING (big pclusters and on: Linux 5.13 and later) are left
   out: on an older kernel they do not mount, and `apexd-bootstrap` failing reboots the phone. In Android 17's GSI
   that is `com.android.virt` (Android's VMs). mkgsi.sh stops if such an APEX is one the system needs (runtime,
-  i18n, tzdata, adbd).
+  i18n, tzdata, adbd). An APEX of any other EROFS stays and mkgsi.sh says so: such an image wants Linux 5.4, as 4.19's EROFS
+  (in staging) refuses LZ4_0PADDING. Google's Android 17 GSI has none, its other APEXes being ext4.
 - The kernel's log goes to `/metadata/darwin/boot.log` (`boot.log.1`: the boot before; 1 MB each) from before
   `apexd-bootstrap` on, the whole boot: `klog -f` (`klog.c`), the service `darwin-kmsg`, which mkgsi.sh has
   `init.rc` start. A phone that does not boot the GSI says why there, read afterwards from its own system as root
@@ -1361,7 +1362,7 @@ layer at a time, and what each layer needs is [gsi.md](gsi.md); this is what the
 
 What a phone needs: an unlocked bootloader; DSU, which needs `/data` on device-mapper (metadata encryption, as stock
 firmware has since Android 11) -- else `dsuput` (below); a vendor of Android 12 or newer (the GSI's mapping files:
-31.0 .. 202604); Linux 5.4 or newer (redwood's is 5.4; darwin-launcher and the kernel themselves run on 4.4 and later,
+31.0 .. 202604); Linux 4.19 or newer (redwood's is 5.4; 4.19 [under QEMU](#linux-419), on no phone yet; darwin-launcher and the kernel themselves run on 4.4 and later,
 [below](#armv80)), 5.13 or newer on processors with pointer authentication;
 ARMv8.2 processors (Cortex-A55/A75 and newer), or ARMv8.0's, slower ([below](#armv80)); a panel through DRM, else a
 layer of SurfaceFlinger's (any phone's Android has it), else an fbdev framebuffer of 16, 24 or 32 bits a pixel (not an
@@ -1604,11 +1605,29 @@ it. Under QEMU as above, with Linux 4.4.302, 4.9.337, 4.14.336 and 4.19.325 buil
 addresses, as phones have them; 4.4's `proc.S` needs `"ax"` for today's assembler): the same boot as on 7.1,
 nothing ended by a signal, launchd's early boot done 18, 21, 21 and 22 s in (7.1: 28 s). With
 `ARM64_SW_TTBR0_PAN`, as Android's kernels have it on processors without PAN, 144 s: the kernel then switches TTBR0
-at every entry and exit, most likely a cost of QEMU's emulated TLB rather than of a processor's. Not tried: the
-GSI's Android 17 on such a kernel. Their kgsl takes memory as gpud asks it (`IOCTL_KGSL_GPUOBJ_IMPORT` of a user's
+at every entry and exit, most likely a cost of QEMU's emulated TLB rather than of a processor's. The
+GSI's Android 17 on 4.19: [below](#linux-419); on older ones it was not tried. Their kgsl takes memory as gpud asks it (`IOCTL_KGSL_GPUOBJ_IMPORT` of a user's
 address, the properties it reads: msm-4.9, 4.14 and 4.19 have them, `SPEED_BIN` from 4.14); the A610 has no I/O
 coherence, and the kernel cleans the caches for it ([A GPU that does not see the
 caches](#a-gpu-that-does-not-see-the-caches)).
+
+### Linux 4.19
+
+Google's Android 17 GSI (aosp_arm64, CP2A.260605.012) as mkgsi.sh makes it, under QEMU (four Cortex-A55s) with Linux 4.19.99,
+2026-12-26: `apexd-bootstrap` and `apexd` mount all 43 APEXes that are left (dm-verity over loop devices), init goes through
+its whole boot, and `darwin.rc` starts `start.sh`, which starts darwin-launcher 95 s after power-on (43 APEXes unpacked by an emulated
+processor: 54 s of it). darwin-launcher was a stand-in there that only says that it was started: what it and `kernel.gsi` do on 4.19 is the
+older test above. Android 17's own `init.rc` still has a case for `ro.kernel.version=4.19`.
+
+What was not a phone's: the vendor partition, a few empty files, so without HALs (`audioserver` ends for want of one, and
+keystore2, which wants a KeyMint, was kept from starting), SELinux only warning, `/data` not encrypted, and the start by DSU left out.
+
+- Binder needs the caller's security context (`BINDER_SET_CONTEXT_MGR_EXT`, Linux 5.1): without it Android's `servicemanager`
+  aborts, `vold` with it, and the phone reboots. kernel.org's 4.19 has it not and it was added for the test; Android's 4.19
+  has had it since Android 10, whose own `servicemanager` asks for it too.
+- Without pressure stall information (`CONFIG_PSI`, Linux 4.20, in Android's 4.19 too) `lmkd` exits, with status 0, and init
+  starts it again every 5 s. It is a critical service, but these exits did not make init reboot; nothing here needs it.
+- `init` says `Unable to write` of `uclamp`, `blkio.weight` and the like, and goes on.
 
 Not yet: code outside the cache, whose atomics stay the stub's traps (worth that 1 %: its pages would need
 trampolines at the same place relative to the file in every process); BF16 and I8MM, if they turn out to run.
