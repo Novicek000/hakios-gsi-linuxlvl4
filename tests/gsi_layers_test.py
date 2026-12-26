@@ -128,7 +128,7 @@ class Layers(unittest.TestCase):
         text = {'/system/build.prop': 'ro.adb.secure=1\nro.secure=1\nro.build.id=X\n', '/system/bin/secilc': 'aosp',
                 '/system/bin/surfaceflinger': 'sf', '/system/etc/selinux/plat_sepolicy.cil': '(type init)\n(type ion_device)\n',
                 '/system/etc/selinux/plat_file_contexts': '/dev/binder\tu:object_r:binder_device:s0\n',
-                '/system/etc/init/hw/init.rc': 'on init\n    exec_start apexd-bootstrap\n    start x\n',
+                '/system/etc/init/hw/init.rc': 'on init\n    exec_start apexd-bootstrap\n    start x\non early-fs\n    start vold\n',
                 '/system/etc/init/netbpfload.rc': NETBPFLOAD, '/system/etc/init/bootanim.rc': 'service bootanim\n',
                 '/system/etc/init/surfaceflinger.rc': 'service surfaceflinger /system/bin/surfaceflinger\n    class core\n',
                 '/system/system_ext/etc/gsi/init.vndk-nodef.rc': 'reboot\n', **more}
@@ -211,7 +211,7 @@ class Layers(unittest.TestCase):
 
     def test_start_sh_uses_what_is_there(self):
         """the paths of the machine start.sh and darwin.rc give are the table's (or what mkgsi.sh puts itself)"""
-        paths = {r[2] for r in table()} | {'/system/darwin/start.sh'}
+        paths = {r[2] for r in table()} | {f'/system/darwin/{f}.sh' for f in ('start', 'fstab', 'logs')}
         text = (GSI / 'image/start.sh').read_text() + (GSI / 'image/darwin.rc').read_text()
         code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
         self.assertIn('H=/system/darwin', code)
@@ -369,6 +369,8 @@ class Layers(unittest.TestCase):
         self.assertEqual(text['/system/darwin/start.sh'], (GSI / 'image/start.sh').read_text())
         rc = text['/system/etc/init/hw/init.rc']
         self.assertRegex(rc, r'    start darwin-kmsg\n    exec_start apexd-bootstrap\n    start x\n')
+        # (before vold, which reads the fstab itself)
+        self.assertRegex(rc, r'on early-fs\n    # .*\n    exec u:r:darwin:s0 root root -- /system/bin/sh /system/darwin/fstab.sh\n    start vold\n$')
         net = text['/system/etc/init/netbpfload.rc'].splitlines()
         self.assertEqual(len(net), 5)
         self.assertTrue(all(line.startswith('    # ') for line in net[1:]), net)

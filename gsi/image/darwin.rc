@@ -10,6 +10,17 @@ service darwin-kmsg /system/bin/darwin-klog -f /metadata/darwin/boot.log
     seclabel u:r:darwin:s0
     disabled
 
+# Android's log and the ends of start.sh's, the installer's and darwin-launcher's, beside it (logs.sh, within limits)
+service darwin-logs /system/bin/sh /system/darwin/logs.sh
+    user root
+    group root log readproc
+    seclabel u:r:darwin:s0
+    disabled
+    oneshot
+
+on post-fs
+    start darwin-logs
+
 # Stand-ins for what Android's native services ask of its framework (gsi/daemons/standin): without "activity",
 # "sensor_privacy" and "appops" the audio server never publishes its policy, and nothing plays or records. With the
 # core services: the audio server waits for them from its own start.

@@ -96,6 +96,7 @@ job "jb_preinstall_test (the packages put into the prefix of tweaks (userland/co
 
 job "gsi_layers_test (the GSI's layered build, gsi/build.sh and gsi/image/mkgsi.sh)" python gsi_layers_test
 job "gsi_install_test (the GSI onto a phone, gsi/install.sh)" python gsi_install_test
+job "gsi_boot_scripts_test (the fstab and the logs of a boot, gsi/image/fstab.sh and logs.sh)" python gsi_boot_scripts_test
 job "gsi_try_gpu_test (a phone's Vulkan driver tried, gsi/try-gpu.sh)" python gsi_try_gpu_test
 
 # the data volume's store (userland/init/var_store.c), against libmini's header as on the phone, over a sparse file for the partition

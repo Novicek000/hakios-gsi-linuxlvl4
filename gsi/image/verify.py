@@ -123,15 +123,23 @@ def machine(image, folder):
 def android(image):
     def text(path):
         return debugfs(image, f'cat {path}').decode(errors='replace')
-    start = '/system/darwin/start.sh'
-    check(text(start) == (HERE / 'start.sh').read_text(), f'{start}: not gsi/image/start.sh')
-    check((stat(image, start) or ('',))[0] == '0100755', f'{start}: not executable')
+    for name in ('start.sh', 'fstab.sh', 'logs.sh'):
+        script = f'/system/darwin/{name}'
+        check(text(script) == (HERE / name).read_text(), f'{script}: not gsi/image/{name}')
+        check((stat(image, script) or ('',))[0] == '0100755', f'{script}: not executable')
+    check(re.search(r'(?m)^on early-fs\n    # Darwin.*\n    exec u:r:darwin:s0 root root -- /system/bin/sh /system/darwin/fstab\.sh$',
+                    text('/system/etc/init/hw/init.rc')), 'init.rc: fstab.sh is not the first of early-fs')
+    check('start darwin-logs' in text('/system/etc/init/darwin.rc'), "darwin.rc: Android's log is not kept")
+    check(stat(image, '/system/apex/com.android.adbd.capex') is None, 'com.android.adbd.capex: no adb without /data')
     check('service darwin' in text('/system/etc/init/darwin.rc'), 'darwin.rc: starts nothing of ours')
     check(text('/system/etc/selinux/plat_sepolicy.cil').endswith((HERE / 'darwin.cil').read_text()),
           "plat_sepolicy.cil: does not end with gsi/image/darwin.cil")
     check('(type ion_device)' not in text('/system/etc/selinux/plat_sepolicy.cil') or
           re.search(r'(?m)^/dev/ion\s', text('/system/etc/selinux/plat_file_contexts')),
           'plat_file_contexts: no label for /dev/ion, which phones of Linux 4.19 and 5.4 need')
+    check('(type ion_device)' not in text('/system/etc/selinux/plat_sepolicy.cil') or
+          re.search(r'(?m)^\(allow hal_keymaster ion_device \(chr_file \([^)]*\bread\b[^)]*\bopen\b', text('/system/etc/selinux/plat_sepolicy.cil')),
+          'plat_sepolicy.cil: hal_keymaster may not open /dev/ion: /data is not mounted on phones whose keymaster needs it')
     for zygote in ('zygote32', 'zygote64', 'zygote64_32'):
         check(not re.search(r'(?m)^service', text(f'/system/etc/init/hw/init.{zygote}.rc')), f'init.{zygote}.rc: a service')
     check(stat(image, '/system/etc/init/bootanim.rc') is None, 'bootanim.rc: still there')

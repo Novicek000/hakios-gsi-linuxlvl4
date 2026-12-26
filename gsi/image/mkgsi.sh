@@ -123,6 +123,26 @@ ion_label() { # CONTEXTS POLICY
 	! grep -qE '^/dev/ion[[:space:]]' "$1" && grep -q '^(type ion_device)' "$2" || return 1
 	printf '\n# Darwin (gsi/image/mkgsi.sh): ION, of phones with Linux before 5.11\n/dev/ion\tu:object_r:ion_device:s0\n' >> "$1"
 }
+# init.rc runs fstab.sh as the first thing of early-fs: before it starts vold there, which reads the fstab itself, and
+# before the vendor's files, which come after init.rc in every stage, mount anything in fs or late-fs. Succeeds where RC changed.
+early_fstab() { # RC IMAGE
+	! grep -q '/system/darwin/fstab\.sh' "$1" || return 1
+	[ "$(grep -c '^on early-fs$' "$1")" = 1 ] || die "$2: its init.rc has no single early-fs"
+	edit "$1" -e 's{^(on early-fs)$}{$1\n    # Darwin: /data of a phone whose wrapped key this system cannot have (gsi/image/fstab.sh)\n    exec u:r:darwin:s0 root root -- /system/bin/sh /system/darwin/fstab.sh}'
+}
+# adbd's APEX not compressed: apexd unpacks a compressed one into /data, and a boot whose /data fails had no adb to ask why
+adbd_apex() {
+	local from=/system/apex/com.android.adbd.capex to=/system/apex/com.android.adbd.apex
+	[ -n "$(ex "stat $from" | grep -o 'Type: regular')" ] || return 0
+	ex "dump $from $work/adbd.capex" > /dev/null
+	unzip -p "$work/adbd.capex" original_apex > "$work/adbd.apex" 2> /dev/null && [ -s "$work/adbd.apex" ] || {
+		echo "mkgsi.sh: $from: no original_apex in it: left as it is"
+		return 0
+	}
+	echo "rm $from" >> "$work/cmds"
+	put "$work/adbd.apex" $to 0100644 0 0 system
+	echo "mkgsi.sh: $to: adbd's APEX unpacked, for adb without /data"
+}
 # the image's darwin.rc, from HERE's (with the boot log on the panel where DARWIN_DEBUG=1)
 darwin_rc() {
 	cp "$HERE/darwin.rc" "$work/darwin.rc"
@@ -167,6 +187,10 @@ if [ "${UPDATE:-0}" = 1 ]; then
 		put "$work/build.prop" /system/build.prop 0100$(ex 'stat /system/build.prop' | sed -n 's/.*Mode: *0*\([0-7]\{3\}\) .*/\1/p') 0 0 system
 		echo "mkgsi.sh: /system/build.prop: adb as root (ro.secure=0)"
 	fi
+	# (an image made before fstab.sh)
+	ex 'cat /system/etc/init/hw/init.rc' > "$work/init.rc"
+	early_fstab "$work/init.rc" "$BASE" || true
+	adbd_apex
 	# FILE PATH MODE UID GID LABEL, each put where its bytes are not the image's
 	n=0
 	while read -r f path mode uid gid lab; do
@@ -177,6 +201,9 @@ if [ "${UPDATE:-0}" = 1 ]; then
 	done << EOF
 $(for l in "${LIST[@]}"; do echo "$DIR/$l"; done)
 $HERE/start.sh /system/darwin/start.sh 0100755 0 2000 system
+$HERE/fstab.sh /system/darwin/fstab.sh 0100755 0 2000 system
+$HERE/logs.sh /system/darwin/logs.sh 0100755 0 2000 system
+$work/init.rc /system/etc/init/hw/init.rc 0100644 0 0 system
 $work/darwin.rc /system/etc/init/darwin.rc 0100644 0 0 system
 $work/policy /system/etc/selinux/plat_sepolicy.cil 0100644 0 0 sepolicy
 $work/file_contexts /system/etc/selinux/plat_file_contexts 0100644 0 0 contexts
@@ -250,6 +277,8 @@ for c in 'exec_start bpfloader' 'wait_for_prop bpf.progs_loaded 1' 'exec_start n
 done
 sf_rc "$work/surfaceflinger.rc" "$BASE"
 edit "$work/init.rc" -e 's{^(    exec_start apexd-bootstrap)$}{    # Darwin: the kernel log into /metadata/darwin from here on (darwin.rc, gsi/image/klog.c)\n    start darwin-kmsg\n$1}'
+early_fstab "$work/init.rc" "$BASE" || die "$BASE has Darwin's fstab.sh in it already"
+adbd_apex
 
 echo "mkdir /system/darwin" >> "$work/cmds"
 echo "sif /system/darwin mode 040755" >> "$work/cmds"
@@ -265,7 +294,7 @@ if [ -n "$(ex 'stat /system/system_ext/etc/gsi/init.vndk-nodef.rc' | grep -o 'Ty
 	printf '# Darwin: empty (it rebooted to the bootloader when ro.vndk.version is not set)\n' > "$work/vndk-nodef.rc"
 	put "$work/vndk-nodef.rc" /system/system_ext/etc/gsi/init.vndk-nodef.rc 0100644 0 0 system
 fi
-put "$HERE/start.sh" /system/darwin/start.sh 0100755 0 2000 system
+for f in start.sh fstab.sh logs.sh; do put "$HERE/$f" /system/darwin/$f 0100755 0 2000 system; done
 darwin_rc
 put "$work/darwin.rc" /system/etc/init/darwin.rc 0100644 0 0 system
 put "$work/secilc.aosp" /system/bin/secilc.aosp 0100700 0 0 system

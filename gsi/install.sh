@@ -192,7 +192,12 @@ logs() {
 	local to=${1:-gsi-logs} from name n=0
 	find_phone
 	mkdir -p "$to"
-	for from in /data/local/tmp/darwin/start.log /data/local/tmp/darwin/console.log /data/local/tmp/darwin/console.1.log \
+	# (/metadata's ends of the logs first: the GSI's own, whole, take their place where the GSI runs)
+	for from in /metadata/darwin/logcat.log.1 /metadata/darwin/logcat.log /metadata/darwin/start.log \
+		/metadata/darwin/install.log /metadata/darwin/console.log /metadata/darwin/prev-logcat.log.1 \
+		/metadata/darwin/prev-logcat.log /metadata/darwin/prev-start.log /metadata/darwin/prev-install.log \
+		/metadata/darwin/prev-console.log /data/local/tmp/darwin/install.log \
+		/data/local/tmp/darwin/start.log /data/local/tmp/darwin/console.log /data/local/tmp/darwin/console.1.log \
 		/metadata/darwin/boot.log.first /metadata/darwin/boot.log /metadata/darwin/boot.log.1; do
 		name=${from##*/}
 		if as_root "cat $from" < /dev/null > "$to/$name.part" 2> /dev/null && [ -s "$to/$name.part" ]; then

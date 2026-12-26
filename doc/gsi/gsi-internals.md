@@ -1261,6 +1261,11 @@ layer at a time, and what each layer needs is [gsi.md](gsi.md); this is what the
   `init.rc` start. A phone that does not boot the GSI says why there, read afterwards from its own system as root
   (/metadata outlives the reboot; in the GSI, adb is not root). While it runs, what processes write to `/dev/kmsg`
   is not rate-limited: apexd and init say why a boot fails there, before logd.
+- Beside it `gsi/image/logs.sh` (the service `darwin-logs`, from `post-fs` on) keeps Android's log (`logcat.log`,
+  `logcat.log.1`, 512 KB each) and the last 256 KB of `start.log`, `install.log` and `console.log`, and the same of the
+  boot before (`prev-...`): 3.5 MB at most, and nothing that would leave less than 4 MB of `/metadata` free, which
+  the phone's own system needs. `gsi/install.sh logs` fetches them. They may name Wi-Fi networks. adbd's APEX is in
+  the image unpacked, so that adb does not need `/data`.
 - The time of day: Android's framework sets Linux's clock at every boot, and none runs here; on many phones
   (Qualcomm's) Linux's clock is then the RTC's, which counts from anywhere. darwin-launcher keeps the time itself
   (`gsi/host/clock.c`): `/metadata/darwin/clock` holds the time of day less the RTC's and the latest time known.
@@ -1629,7 +1634,19 @@ keystore2, which wants a KeyMint, was kept from starting), SELinux only warning,
   device: the line is in the phone's own `system_ext`, which the GSI takes the place of. On a Mi 10T (Snapdragon 865, Linux 4.19.325, a
   ROM of Android 17) the first image stayed at the maker's logo so: the vendor's services were denied `/dev/ion`, Qualcomm's
   keymaster@4.0 did not come up, keystore2 waited for it, vold for keystore2, and `/data` was never mounted. mkgsi.sh adds
-  the line (`ion_label`).
+  the line (`ion_label`). The label alone was not enough: the rules that let the HALs open an `ion_device` are in the phone's
+  `system_ext` too (36 there, none in Google's policy), and the second image stopped in the same place, keymaster and
+  gatekeeper now denied `ion_device`. darwin.cil has those for the HALs and the media services.
+- `/data`'s wrapped key. A Qualcomm phone's fstab asks for `wrappedkey_v0`, a key its keymaster wraps. A keymaster@4.0
+  (HIDL) makes one only when asked with Qualcomm's own tag (`FBE_ICE`, 16201), which a ROM's `vold` and `libkm_compat.so`
+  add and Google's do not: on the Mi 10T the third image had `keystore2 Keystore exportKey returned service specific
+  error: -17`, `/data` stayed read-only, and with it nothing that writes there ran: `keystore2`, the installer, adbd
+  (its APEX is unpacked into `/data`), and `class_start late_start`, which waits for `mount_all` (Wi-Fi's `cnss-daemon`).
+  `gsi/image/fstab.sh`, the first thing of `early-fs` (before `vold` starts and the vendor's `mount_all`), binds a copy of
+  the phone's fstab over it in which `/data` has no encryption: only in a running DSU, only with `wrappedkey_v0` and a
+  keymaster over HIDL and no KeyMint. **The GSI's `/data` is then not encrypted**, what iOS keeps in it neither; the
+  phone's own is not touched: in a DSU libfstab makes `/data`'s device `userdata_gsi` whatever the file names, and the
+  copy names it too. `darwin-fstab:` in the kernel's log says what was done, or why nothing was.
 - Without pressure stall information (`CONFIG_PSI`, Linux 4.20, in Android's 4.19 too) `lmkd` exits, with status 0, and init
   starts it again every 5 s. It is a critical service, but these exits did not make init reboot; nothing here needs it.
 - `init` says `Unable to write` of `uclamp`, `blkio.weight` and the like, and goes on.
