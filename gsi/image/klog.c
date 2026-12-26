@@ -4,7 +4,8 @@
  * the reboot that a critical service's failure makes (doc/gsi/gsi-internals.md, "The GSI").
  *
  *   klog [-s] [-p] [-m COPY] -f FILE    from the first record the kernel still has, everything until the system stops:
- *                                       FILE up to 1 MB, then FILE.1 (FILE of the boot before goes to FILE.1 first)
+ *                                       FILE up to 1 MB, then FILE.1 (FILE of the boot before goes to FILE.1 first);
+ *                                       the first 1 MB of a boot that says more is kept in FILE.first
  *   klog FILE COMMAND [ARGUMENT...]     COMMAND, then the kernel's log buffer into FILE, ending as COMMAND did
  *
  * For a phone nobody can reach with a root shell -- a GSI tried by someone else, who reports back (mkgsi.sh's
@@ -314,10 +315,14 @@ follow(const char *file, int screen, int pstore, const char *copy)
 	rotate(file);
 	int out = open_log(file), cp = -1;
 	off_t size = 0, cp_size = 0;
-	int turned = 0;                 /* whether FILE.1 is this boot's too */
+	int turned = 0;                 /* 1: this boot's beginning is FILE.first; 2: FILE.1 is this boot's too */
+	char first[512];
 	struct timespec last = { 0 }, drawn = { 0 }, tried = { 0 };
 	unsigned long long us = 0;
 
+	/* (a boot stuck early says the same thing over and over, and how it came to that would be gone) */
+	snprintf(first, sizeof(first), "%s.first", file);
+	unlink(first);
 	panel.wanted = screen;
 	snprintf(panel.stage, sizeof(panel.stage), "-");
 	snprintf(line, sizeof(line), "darwin-klog: the kernel's log into %s%s%s%s\n", file, screen ? ", on the panel" : "",
@@ -360,8 +365,13 @@ follow(const char *file, int screen, int pstore, const char *copy)
 				if (out >= 0) {
 					fsync(out);
 					close(out);
-					rotate(file);
-					turned = 1;
+					if (turned == 0) {
+						rename(file, first);
+						turned = 1;
+					} else {
+						rotate(file);
+						turned = 2;
+					}
 				}
 				out = open_log(file);
 				size = 0;
@@ -412,7 +422,10 @@ follow(const char *file, int screen, int pstore, const char *copy)
 					if (out >= 0) {
 						fsync(out);
 					}
-					if (turned) {
+					if (turned != 0) {
+						cp_size += append(cp, first, rec, sizeof(rec));
+					}
+					if (turned == 2) {
 						char old[512];
 						snprintf(old, sizeof(old), "%s.1", file);
 						cp_size += append(cp, old, rec, sizeof(rec));

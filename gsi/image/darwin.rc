@@ -1,9 +1,9 @@
 # Darwin: iOS 27.2 on XNU, the kernel running as a process of this Linux (gsi; doc/gsi/gsi-internals.md, "The
 # GSI"). Android's framework does not start (no zygote, SurfaceFlinger or boot animation in this image); darwin-launcher
 # takes the panel, the touch screen and the keys.
-# The kernel's log, the whole boot, into /metadata/darwin/boot.log (boot.log.1 the boot before, 1 MB each): what a
-# phone that does not boot this has to say, read afterwards from its own system. init.rc starts it, before
-# apexd-bootstrap (mkgsi.sh puts that in).
+# The kernel's log, the whole boot, into /metadata/darwin/boot.log (boot.log.1 the boot before, 1 MB each;
+# boot.log.first the start of a boot that says more): what a phone that does not boot this has to say, read afterwards
+# from its own system. init.rc starts it, before apexd-bootstrap (mkgsi.sh puts that in).
 service darwin-kmsg /system/bin/darwin-klog -f /metadata/darwin/boot.log
     user root
     group root

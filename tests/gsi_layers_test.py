@@ -126,7 +126,8 @@ class Layers(unittest.TestCase):
     def google(self, **more):
         """a system.img of Google's, as far as mkgsi.sh looks at one"""
         text = {'/system/build.prop': 'ro.adb.secure=1\nro.secure=1\nro.build.id=X\n', '/system/bin/secilc': 'aosp',
-                '/system/bin/surfaceflinger': 'sf', '/system/etc/selinux/plat_sepolicy.cil': '(type init)\n',
+                '/system/bin/surfaceflinger': 'sf', '/system/etc/selinux/plat_sepolicy.cil': '(type init)\n(type ion_device)\n',
+                '/system/etc/selinux/plat_file_contexts': '/dev/binder\tu:object_r:binder_device:s0\n',
                 '/system/etc/init/hw/init.rc': 'on init\n    exec_start apexd-bootstrap\n    start x\n',
                 '/system/etc/init/netbpfload.rc': NETBPFLOAD, '/system/etc/init/bootanim.rc': 'service bootanim\n',
                 '/system/etc/init/surfaceflinger.rc': 'service surfaceflinger /system/bin/surfaceflinger\n    class core\n',
@@ -377,6 +378,27 @@ class Layers(unittest.TestCase):
         self.assertNotIn('/system/etc/init/bootanim.rc', text)
         self.assertIn((GSI / 'image/darwin.cil').read_text(), text['/system/etc/selinux/plat_sepolicy.cil'])
         self.assertIn('com.android.build.system.os_version:17', raw['footer'])
+
+    def test_the_label_of_ion(self):
+        self.fakes()
+        path, ion = '/system/etc/selinux/plat_file_contexts', '/dev/ion\tu:object_r:ion_device:s0\n'
+        out, second, m, script = self.tmp / 'gsi.img', self.tmp / 'second.img', self.machine(), GSI / 'image/mkgsi.sh'
+        self.run_(bash(), script, self.google(), out, m)
+        text, raw = self.image(out)
+        self.assertTrue(text[path].startswith('/dev/binder\t') and text[path].endswith('\n' + ion), text[path])
+        self.assertEqual(raw['files'][path]['label'], 'u:object_r:file_contexts_file:s0')
+        # an update adds it to an image made without it, and once
+        old = json.loads(out.read_text())
+        old['files'][path]['data'] = base64.b64encode(b'/dev/binder x\n').decode()
+        out.write_text(json.dumps(old))
+        self.assertIn(path + ' changes', self.run_(bash(), script, out, second, m, UPDATE='1'))
+        self.assertEqual(self.image(second)[0][path].count(ion), 1)
+        self.assertNotIn(path + ' changes', self.run_(bash(), script, second, out, m, UPDATE='1'))
+        # a base with the line, or without the type, stays as it is
+        for more in ({path: ion}, {'/system/etc/selinux/plat_sepolicy.cil': '(type init)\n'}):
+            base = self.google(**more)
+            self.run_(bash(), script, base, out, m)
+            self.assertEqual(self.image(out)[0][path], self.image(base)[0][path])
 
     def test_apexes_an_older_linux_does_not_mount(self):
         """EROFS that 5.4 does not mount is left out, or stops the build; EROFS that 4.19 does not is told of; ext4 is neither"""

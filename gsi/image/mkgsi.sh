@@ -89,6 +89,7 @@ label() { printf '%s\0' "$1" > "$work/label.$2"; }
 label u:object_r:system_file:s0 system
 label u:object_r:system_lib_file:s0 lib
 label u:object_r:sepolicy_file:s0 sepolicy
+label u:object_r:file_contexts_file:s0 contexts
 ex() { debugfs -R "$1" "$OUT" 2> /dev/null; }
 # put FILE PATH MODE UID GID LABEL: a new file of the image
 put() {
@@ -113,6 +114,14 @@ sf_rc() { # RC IMAGE
 adb_props() { # BUILD_PROP
 	edit "$1" -e 's/^ro\.adb\.secure=.*/ro.adb.secure=0/; s/^ro\.secure=.*/ro.secure=0/;'
 	grep -q '^ro.secure=' "$1" || printf 'ro.secure=0\n' >> "$1"
+}
+# /dev/ion's label, which Android 17 has the type of and not the line: ION is gone since Linux 5.11, and the line is left to the
+# phone's own system_ext, which a GSI takes the place of. Without it the vendor's services may not open /dev/ion on a
+# phone of Linux 4.19 or 5.4: Qualcomm's keymaster does not start, vold waits for it, and /data is never mounted (a Mi 10T).
+# Succeeds where CONTEXTS changed.
+ion_label() { # CONTEXTS POLICY
+	! grep -qE '^/dev/ion[[:space:]]' "$1" && grep -q '^(type ion_device)' "$2" || return 1
+	printf '\n# Darwin (gsi/image/mkgsi.sh): ION, of phones with Linux before 5.11\n/dev/ion\tu:object_r:ion_device:s0\n' >> "$1"
 }
 # the image's darwin.rc, from HERE's (with the boot log on the panel where DARWIN_DEBUG=1)
 darwin_rc() {
@@ -142,6 +151,8 @@ if [ "${UPDATE:-0}" = 1 ]; then
 	first=$(head -1 "$HERE/darwin.cil")
 	at=$(grep -nxF -- "$first" "$work/plat_sepolicy.cil" | tail -1 | cut -d: -f1)
 	[ -n "$at" ] || die "$BASE: its policy has no darwin.cil to replace"
+	ex 'cat /system/etc/selinux/plat_file_contexts' > "$work/file_contexts"
+	ion_label "$work/file_contexts" "$work/plat_sepolicy.cil" || true
 	head -n $((at - 1)) "$work/plat_sepolicy.cil" > "$work/policy" && cat "$HERE/darwin.cil" >> "$work/policy"
 	darwin_rc
 	# (an image made before darwin-gpud moved to /system/bin/ has it in /system/darwin/ too)
@@ -168,6 +179,7 @@ $(for l in "${LIST[@]}"; do echo "$DIR/$l"; done)
 $HERE/start.sh /system/darwin/start.sh 0100755 0 2000 system
 $work/darwin.rc /system/etc/init/darwin.rc 0100644 0 0 system
 $work/policy /system/etc/selinux/plat_sepolicy.cil 0100644 0 0 sepolicy
+$work/file_contexts /system/etc/selinux/plat_file_contexts 0100644 0 0 contexts
 EOF
 	# (what DIR no longer has and the image may be without: a GPU's host left behind would be started with no plug-in)
 	for path in ${ABSENT[0]+"${ABSENT[@]}"}; do
@@ -212,6 +224,7 @@ e2fsck -fn "$OUT" > "$work/fsck" 2>&1 || { cat "$work/fsck" >&2; die "$OUT does 
 ex 'cat /system/build.prop' > "$work/build.prop"
 ex 'dump /system/bin/secilc '"$work/secilc.aosp" > /dev/null
 ex 'cat /system/etc/selinux/plat_sepolicy.cil' > "$work/plat_sepolicy.cil"
+ex 'cat /system/etc/selinux/plat_file_contexts' > "$work/file_contexts"
 ex 'cat /system/etc/init/hw/init.rc' > "$work/init.rc"
 ex 'cat /system/etc/init/netbpfload.rc' > "$work/netbpfload.rc"
 ex 'cat /system/etc/init/surfaceflinger.rc' > "$work/surfaceflinger.rc"
@@ -221,6 +234,8 @@ grep -q '^(typepermissive darwin)' "$work/plat_sepolicy.cil" && die "$BASE has D
 # adb without a key (the bootloader is unlocked: adbd honours ro.adb.secure then), on USB from the start, and as root
 adb_props "$work/build.prop"
 printf '\n# Darwin (gsi/image)\npersist.sys.usb.config=adb\n' >> "$work/build.prop"
+! ion_label "$work/file_contexts" "$work/plat_sepolicy.cil" ||
+	put "$work/file_contexts" /system/etc/selinux/plat_file_contexts 0100644 0 0 contexts
 cat "$HERE/darwin.cil" >> "$work/plat_sepolicy.cil"
 printf '%s' '# Darwin: no zygote, so no Android framework (gsi/image/mkgsi.sh)' > "$work/zygote.rc"
 printf '\n' >> "$work/zygote.rc"

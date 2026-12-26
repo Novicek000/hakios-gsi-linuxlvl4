@@ -1256,7 +1256,7 @@ layer at a time, and what each layer needs is [gsi.md](gsi.md); this is what the
   that is `com.android.virt` (Android's VMs). mkgsi.sh stops if such an APEX is one the system needs (runtime,
   i18n, tzdata, adbd). An APEX of any other EROFS stays and mkgsi.sh says so: such an image wants Linux 5.4, as 4.19's EROFS
   (in staging) refuses LZ4_0PADDING. Google's Android 17 GSI has none, its other APEXes being ext4.
-- The kernel's log goes to `/metadata/darwin/boot.log` (`boot.log.1`: the boot before; 1 MB each) from before
+- The kernel's log goes to `/metadata/darwin/boot.log` (`boot.log.1`: the boot before; 1 MB each; `boot.log.first`: the beginning of a boot that says more than that) from before
   `apexd-bootstrap` on, the whole boot: `klog -f` (`klog.c`), the service `darwin-kmsg`, which mkgsi.sh has
   `init.rc` start. A phone that does not boot the GSI says why there, read afterwards from its own system as root
   (/metadata outlives the reboot; in the GSI, adb is not root). While it runs, what processes write to `/dev/kmsg`
@@ -1625,6 +1625,11 @@ keystore2, which wants a KeyMint, was kept from starting), SELinux only warning,
 - Binder needs the caller's security context (`BINDER_SET_CONTEXT_MGR_EXT`, Linux 5.1): without it Android's `servicemanager`
   aborts, `vold` with it, and the phone reboots. kernel.org's 4.19 has it not and it was added for the test; Android's 4.19
   has had it since Android 10, whose own `servicemanager` asks for it too.
+- `/dev/ion` needs its label. Android 17's policy has the type `ion_device`, and its `plat_file_contexts` no line for the
+  device: the line is in the phone's own `system_ext`, which the GSI takes the place of. On a Mi 10T (Snapdragon 865, Linux 4.19.325, a
+  ROM of Android 17) the first image stayed at the maker's logo so: the vendor's services were denied `/dev/ion`, Qualcomm's
+  keymaster@4.0 did not come up, keystore2 waited for it, vold for keystore2, and `/data` was never mounted. mkgsi.sh adds
+  the line (`ion_label`).
 - Without pressure stall information (`CONFIG_PSI`, Linux 4.20, in Android's 4.19 too) `lmkd` exits, with status 0, and init
   starts it again every 5 s. It is a critical service, but these exits did not make init reboot; nothing here needs it.
 - `init` says `Unable to write` of `uclamp`, `blkio.weight` and the like, and goes on.
