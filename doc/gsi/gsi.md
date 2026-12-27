@@ -6,8 +6,9 @@ the phone already has. [gsi-internals.md](gsi-internals.md) says how that works 
 
 Where it stands: the parts come from [hakios-gsi](https://github.com/oosexgang/hakios-gsi), where such images ran on
 phones. A whole image has been built from this tree, on a Mac, of iOS 27.2 (24B119) and Google's Android 17 QPR2
-(CP4A.261205.010), without a GPU layer and with `GSI_GPU=arcturus`, and `gsi/build.sh verify` finds in both what went in. Nobody has booted an image
-of this tree on a phone yet.
+(CP4A.261205.010), without a GPU layer and with `GSI_GPU=arcturus`, and `gsi/build.sh verify` finds in both what went in. An image of this tree
+with `GSI_IOS=phone`, its kernel, GPU and iOS's side taken from the published one, starts iOS on a Xiaomi Mi 10T with Linux 4.19
+([build-4.19.md](build-4.19.md)).
 
 ## The layers
 

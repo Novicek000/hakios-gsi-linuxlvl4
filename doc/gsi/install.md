@@ -15,14 +15,9 @@ Unlocking the bootloader erases the phone. Back up first.
 
 ## Download
 
-For phones with Linux 4.19: `HackiOS-GSI-4.19-v4-arm64.img.xz`, 780 MB, from
-[Releases](https://github.com/Novicek000/hakios-gsi-linuxlvl4/releases). SHA-256:
+For phones with Linux 4.19 there is no finished image: [build it](build-4.19.md). The one below does not have the patches for
+4.19, and stays at the maker's logo on a Mi 10T.
 
-```
-88e31660fc6be02225df3f5839e85b487f88b58b9bc3e4934dd6a1485ad18917
-```
-
-For other phones, the first image, without the 4.19 patches:
 [HackiOS-GSI-iOS27.2-arm64.img.xz](https://drive.google.com/file/d/1FKeFIig5hh92RVkNp7Mi3KDN7nO36Bj5/view), 1 GB.
 
 SHA-256:

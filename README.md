@@ -14,7 +14,7 @@ from files you have, or the phone downloads iOS from Apple itself.
 | Phone | Xiaomi Mi 10T (`apollo`), Snapdragon 865, Adreno 650 |
 | Linux | 4.19.325 |
 | System | A custom ROM of Android 17, rooted with Magisk, with TWRP |
-| Image | `HackiOS-GSI-4.19-v4-arm64.img.xz`, installed with DSU Sideloader |
+| Image | Built from this branch ([how](doc/gsi/build-4.19.md)), installed with DSU Sideloader |
 
 **iOS starts on it.** The installer, touch, Wi-Fi, the download of iOS and `adb` work too. Not confirmed yet: the GPU, sound,
 Bluetooth and the camera. Other phones with Linux 4.19 have not been tried.
@@ -48,8 +48,8 @@ Before you start:
 
 Then install HackiOS:
 
-5. Download `HackiOS-GSI-4.19-v4-arm64.img.xz` from
-   [Releases](https://github.com/Novicek000/hakios-gsi-linuxlvl4/releases) to the phone. Do not unpack it.
+5. [Build the image](doc/gsi/build-4.19.md) on a computer; there is no finished one to download. Copy
+   `HackiOS-GSI-4.19-arm64.img.xz` to the phone. Do not unpack it there.
 6. Install [DSU Sideloader](https://github.com/VegaBobo/DSU-Sideloader/releases/latest) and give it root.
 7. Pick a working folder, select the image, set the userdata size to 24 GB or more and tap Install. You need 27 GB of free
    space.
@@ -67,6 +67,11 @@ Other phones: [doc/gsi/install.md](doc/gsi/install.md).
 
 ## Build
 
+**The image for Linux 4.19, step by step: [doc/gsi/build-4.19.md](doc/gsi/build-4.19.md).** This branch does not build the kernel, the
+GPU's host or iOS's side for it: they are taken from the published HackiOS image.
+
+In general, with everything built by yourself:
+
 ```sh
 makedefs/toolchain.sh                      # the cross compiler for iOS's side, once
 export GSI_BASE=system.img                 # Google's Android GSI for arm64
@@ -81,7 +86,7 @@ gsi/build.sh
 ## The kernel
 
 `kernel.gsi` is XNU built as a Linux program. This branch does not build it: its sources, with the rest of the tree, are
-in `HackiOS-GSI-source.tar.xz`, beside the image: [download](https://drive.google.com/drive/folders/1-q9GpXftPkqYz6uBRm-Do4sS6KbxH7Xz).
+in `HackiOS-GSI-source.tar.xz`, beside the published image: [download](https://drive.google.com/drive/folders/1-q9GpXftPkqYz6uBRm-Do4sS6KbxH7Xz).
 
 ## What is here
 
