@@ -89,6 +89,7 @@ label() { printf '%s\0' "$1" > "$work/label.$2"; }
 label u:object_r:system_file:s0 system
 label u:object_r:system_lib_file:s0 lib
 label u:object_r:sepolicy_file:s0 sepolicy
+label u:object_r:file_contexts_file:s0 contexts
 ex() { debugfs -R "$1" "$OUT" 2> /dev/null; }
 # put FILE PATH MODE UID GID LABEL: a new file of the image
 put() {
@@ -113,6 +114,34 @@ sf_rc() { # RC IMAGE
 adb_props() { # BUILD_PROP
 	edit "$1" -e 's/^ro\.adb\.secure=.*/ro.adb.secure=0/; s/^ro\.secure=.*/ro.secure=0/;'
 	grep -q '^ro.secure=' "$1" || printf 'ro.secure=0\n' >> "$1"
+}
+# /dev/ion's label, which Android 17 has the type of and not the line: ION is gone since Linux 5.11, and the line is left to the
+# phone's own system_ext, which a GSI takes the place of. Without it the vendor's services may not open /dev/ion on a
+# phone of Linux 4.19 or 5.4: Qualcomm's keymaster does not start, vold waits for it, and /data is never mounted (a Mi 10T).
+# Succeeds where CONTEXTS changed.
+ion_label() { # CONTEXTS POLICY
+	! grep -qE '^/dev/ion[[:space:]]' "$1" && grep -q '^(type ion_device)' "$2" || return 1
+	printf '\n# Darwin (gsi/image/mkgsi.sh): ION, of phones with Linux before 5.11\n/dev/ion\tu:object_r:ion_device:s0\n' >> "$1"
+}
+# init.rc runs fstab.sh as the first thing of early-fs: before it starts vold there, which reads the fstab itself, and
+# before the vendor's files, which come after init.rc in every stage, mount anything in fs or late-fs. Succeeds where RC changed.
+early_fstab() { # RC IMAGE
+	! grep -q '/system/darwin/fstab\.sh' "$1" || return 1
+	[ "$(grep -c '^on early-fs$' "$1")" = 1 ] || die "$2: its init.rc has no single early-fs"
+	edit "$1" -e 's{^(on early-fs)$}{$1\n    # Darwin: /data of a phone whose wrapped key this system cannot have (gsi/image/fstab.sh)\n    exec u:r:darwin:s0 root root -- /system/bin/sh /system/darwin/fstab.sh}'
+}
+# adbd's APEX not compressed: apexd unpacks a compressed one into /data, and a boot whose /data fails had no adb to ask why
+adbd_apex() {
+	local from=/system/apex/com.android.adbd.capex to=/system/apex/com.android.adbd.apex
+	[ -n "$(ex "stat $from" | grep -o 'Type: regular')" ] || return 0
+	ex "dump $from $work/adbd.capex" > /dev/null
+	unzip -p "$work/adbd.capex" original_apex > "$work/adbd.apex" 2> /dev/null && [ -s "$work/adbd.apex" ] || {
+		echo "mkgsi.sh: $from: no original_apex in it: left as it is"
+		return 0
+	}
+	echo "rm $from" >> "$work/cmds"
+	put "$work/adbd.apex" $to 0100644 0 0 system
+	echo "mkgsi.sh: $to: adbd's APEX unpacked, for adb without /data"
 }
 # the image's darwin.rc, from HERE's (with the boot log on the panel where DARWIN_DEBUG=1)
 darwin_rc() {
@@ -142,6 +171,8 @@ if [ "${UPDATE:-0}" = 1 ]; then
 	first=$(head -1 "$HERE/darwin.cil")
 	at=$(grep -nxF -- "$first" "$work/plat_sepolicy.cil" | tail -1 | cut -d: -f1)
 	[ -n "$at" ] || die "$BASE: its policy has no darwin.cil to replace"
+	ex 'cat /system/etc/selinux/plat_file_contexts' > "$work/file_contexts"
+	ion_label "$work/file_contexts" "$work/plat_sepolicy.cil" || true
 	head -n $((at - 1)) "$work/plat_sepolicy.cil" > "$work/policy" && cat "$HERE/darwin.cil" >> "$work/policy"
 	darwin_rc
 	# (an image made before darwin-gpud moved to /system/bin/ has it in /system/darwin/ too)
@@ -156,6 +187,10 @@ if [ "${UPDATE:-0}" = 1 ]; then
 		put "$work/build.prop" /system/build.prop 0100$(ex 'stat /system/build.prop' | sed -n 's/.*Mode: *0*\([0-7]\{3\}\) .*/\1/p') 0 0 system
 		echo "mkgsi.sh: /system/build.prop: adb as root (ro.secure=0)"
 	fi
+	# (an image made before fstab.sh)
+	ex 'cat /system/etc/init/hw/init.rc' > "$work/init.rc"
+	early_fstab "$work/init.rc" "$BASE" || true
+	adbd_apex
 	# FILE PATH MODE UID GID LABEL, each put where its bytes are not the image's
 	n=0
 	while read -r f path mode uid gid lab; do
@@ -166,8 +201,12 @@ if [ "${UPDATE:-0}" = 1 ]; then
 	done << EOF
 $(for l in "${LIST[@]}"; do echo "$DIR/$l"; done)
 $HERE/start.sh /system/darwin/start.sh 0100755 0 2000 system
+$HERE/fstab.sh /system/darwin/fstab.sh 0100755 0 2000 system
+$HERE/logs.sh /system/darwin/logs.sh 0100755 0 2000 system
+$work/init.rc /system/etc/init/hw/init.rc 0100644 0 0 system
 $work/darwin.rc /system/etc/init/darwin.rc 0100644 0 0 system
 $work/policy /system/etc/selinux/plat_sepolicy.cil 0100644 0 0 sepolicy
+$work/file_contexts /system/etc/selinux/plat_file_contexts 0100644 0 0 contexts
 EOF
 	# (what DIR no longer has and the image may be without: a GPU's host left behind would be started with no plug-in)
 	for path in ${ABSENT[0]+"${ABSENT[@]}"}; do
@@ -212,6 +251,7 @@ e2fsck -fn "$OUT" > "$work/fsck" 2>&1 || { cat "$work/fsck" >&2; die "$OUT does 
 ex 'cat /system/build.prop' > "$work/build.prop"
 ex 'dump /system/bin/secilc '"$work/secilc.aosp" > /dev/null
 ex 'cat /system/etc/selinux/plat_sepolicy.cil' > "$work/plat_sepolicy.cil"
+ex 'cat /system/etc/selinux/plat_file_contexts' > "$work/file_contexts"
 ex 'cat /system/etc/init/hw/init.rc' > "$work/init.rc"
 ex 'cat /system/etc/init/netbpfload.rc' > "$work/netbpfload.rc"
 ex 'cat /system/etc/init/surfaceflinger.rc' > "$work/surfaceflinger.rc"
@@ -221,6 +261,8 @@ grep -q '^(typepermissive darwin)' "$work/plat_sepolicy.cil" && die "$BASE has D
 # adb without a key (the bootloader is unlocked: adbd honours ro.adb.secure then), on USB from the start, and as root
 adb_props "$work/build.prop"
 printf '\n# Darwin (gsi/image)\npersist.sys.usb.config=adb\n' >> "$work/build.prop"
+! ion_label "$work/file_contexts" "$work/plat_sepolicy.cil" ||
+	put "$work/file_contexts" /system/etc/selinux/plat_file_contexts 0100644 0 0 contexts
 cat "$HERE/darwin.cil" >> "$work/plat_sepolicy.cil"
 printf '%s' '# Darwin: no zygote, so no Android framework (gsi/image/mkgsi.sh)' > "$work/zygote.rc"
 printf '\n' >> "$work/zygote.rc"
@@ -235,6 +277,8 @@ for c in 'exec_start bpfloader' 'wait_for_prop bpf.progs_loaded 1' 'exec_start n
 done
 sf_rc "$work/surfaceflinger.rc" "$BASE"
 edit "$work/init.rc" -e 's{^(    exec_start apexd-bootstrap)$}{    # Darwin: the kernel log into /metadata/darwin from here on (darwin.rc, gsi/image/klog.c)\n    start darwin-kmsg\n$1}'
+early_fstab "$work/init.rc" "$BASE" || die "$BASE has Darwin's fstab.sh in it already"
+adbd_apex
 
 echo "mkdir /system/darwin" >> "$work/cmds"
 echo "sif /system/darwin mode 040755" >> "$work/cmds"
@@ -250,7 +294,7 @@ if [ -n "$(ex 'stat /system/system_ext/etc/gsi/init.vndk-nodef.rc' | grep -o 'Ty
 	printf '# Darwin: empty (it rebooted to the bootloader when ro.vndk.version is not set)\n' > "$work/vndk-nodef.rc"
 	put "$work/vndk-nodef.rc" /system/system_ext/etc/gsi/init.vndk-nodef.rc 0100644 0 0 system
 fi
-put "$HERE/start.sh" /system/darwin/start.sh 0100755 0 2000 system
+for f in start.sh fstab.sh logs.sh; do put "$HERE/$f" /system/darwin/$f 0100755 0 2000 system; done
 darwin_rc
 put "$work/darwin.rc" /system/etc/init/darwin.rc 0100644 0 0 system
 put "$work/secilc.aosp" /system/bin/secilc.aosp 0100700 0 0 system
@@ -263,12 +307,15 @@ put "$work/surfaceflinger.rc" /system/etc/init/surfaceflinger.rc 0100644 0 0 sys
 # An APEX whose payload is EROFS with more than LZ4_0PADDING (big pclusters and on: Linux 5.13 and later) does not
 # mount on the kernels most phones have (5.4, 5.10), and apexd-bootstrap failing reboots the phone -- in Android 17's
 # GSI com.android.virt, Android's VMs, of no use to Darwin. Such an APEX is left out, unless the system needs it.
-apex_erofs() { # APEX: the EROFS incompatible features of its payload, 0 if it is no EROFS
+# One whose payload is any other EROFS stays, and is told of: Linux 4.19 has EROFS in staging alone, which refuses
+# LZ4_0PADDING (Linux 5.3), and a phone's 4.19 may have none at all. Google's Android 17 GSI has no such APEX: ext4 all.
+apex_erofs() { # APEX: the EROFS incompatible features of its payload, nothing if it is no EROFS
 	local apex=$1 w
 	case $apex in *.capex) unzip -p "$apex" original_apex > "$work/inner.apex" && apex=$work/inner.apex ;; esac
 	w=($( (unzip -p "$apex" apex_payload.img 2> /dev/null || true) | head -c 1112 | tail -c 88 | od -An -tu4 -v))
-	if [ "${w[0]:-0}" = 3774210530 ]; then echo "${w[20]}"; else echo 0; fi
+	if [ "${w[0]:-0}" = 3774210530 ]; then echo "${w[20]}"; fi
 }
+erofs=()
 for dir in /system/apex /system/system_ext/apex /system/product/apex; do
 	for a in $(ex "ls $dir" | tr -s ' ' '\n' | grep -E '\.c?apex$' || true); do
 		ex "dump $dir/$a $work/apex" > /dev/null
@@ -279,9 +326,15 @@ for dir in /system/apex /system/system_ext/apex /system/product/apex; do
 			esac
 			echo "rm $dir/$a" >> "$work/cmds"
 			echo "mkgsi.sh: left out $dir/$a (EROFS with features $f: Linux 5.13 and later)"
+		elif [ -n "$f" ]; then
+			erofs+=("$dir/$a")
 		fi
 	done
 done
+if [ ${#erofs[@]} != 0 ]; then
+	echo "mkgsi.sh: ${#erofs[@]} APEXes of $(basename "$BASE") are EROFS (${erofs[0]}...): this image wants Linux 5.4 or newer," \
+	    "and does not start on 4.19; Google's aosp_arm64, whose APEXes are ext4, does"
+fi
 rm -f "$work/apex" "$work/inner.apex"
 sign
 echo "mkgsi.sh: $OUT: $(( $(size_of "$OUT") / 1048576 )) MB, from $(basename "$BASE") with the machine of $DIR"

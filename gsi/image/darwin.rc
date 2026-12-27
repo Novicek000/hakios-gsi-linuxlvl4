@@ -1,14 +1,25 @@
 # Darwin: iOS 27.2 on XNU, the kernel running as a process of this Linux (gsi; doc/gsi/gsi-internals.md, "The
 # GSI"). Android's framework does not start (no zygote, SurfaceFlinger or boot animation in this image); darwin-launcher
 # takes the panel, the touch screen and the keys.
-# The kernel's log, the whole boot, into /metadata/darwin/boot.log (boot.log.1 the boot before, 1 MB each): what a
-# phone that does not boot this has to say, read afterwards from its own system. init.rc starts it, before
-# apexd-bootstrap (mkgsi.sh puts that in).
+# The kernel's log, the whole boot, into /metadata/darwin/boot.log (boot.log.1 the boot before, 1 MB each;
+# boot.log.first the start of a boot that says more): what a phone that does not boot this has to say, read afterwards
+# from its own system. init.rc starts it, before apexd-bootstrap (mkgsi.sh puts that in).
 service darwin-kmsg /system/bin/darwin-klog -f /metadata/darwin/boot.log
     user root
     group root
     seclabel u:r:darwin:s0
     disabled
+
+# Android's log and the ends of start.sh's, the installer's and darwin-launcher's, beside it (logs.sh, within limits)
+service darwin-logs /system/bin/sh /system/darwin/logs.sh
+    user root
+    group root log readproc
+    seclabel u:r:darwin:s0
+    disabled
+    oneshot
+
+on post-fs
+    start darwin-logs
 
 # Stand-ins for what Android's native services ask of its framework (gsi/daemons/standin): without "activity",
 # "sensor_privacy" and "appops" the audio server never publishes its policy, and nothing plays or records. With the

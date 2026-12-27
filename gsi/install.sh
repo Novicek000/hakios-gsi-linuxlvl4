@@ -115,7 +115,7 @@ check() {   # [put]: with it, a GSI already there is in the way too
 	minor=${minor%%[!0-9]*}
 	if ! is_number "$major" || ! is_number "$minor"; then bad "Linux $linux: not a version"
 	elif [ -n "$pac" ] && [ $((major * 1000 + minor)) -lt 5013 ]; then bad "Linux $major.$minor on processors with pointer authentication: 5.13 is the first that lets a process turn its keys off"
-	elif [ $((major * 1000 + minor)) -lt 5004 ]; then note "Linux $major.$minor: 5.4 is the oldest a GSI was seen on"
+	elif [ $((major * 1000 + minor)) -lt 4019 ]; then note "Linux $major.$minor: 4.19 is the oldest this image's Android was started on"
 	else good "Linux $major.$minor"; fi
 	if is_number "$vendor" && [ "$vendor" -ge 31 ]; then good "a vendor partition of API $vendor"; else bad "a vendor partition of API ${vendor:-unknown}: 31 (Android 12) at least"; fi
 
@@ -192,8 +192,13 @@ logs() {
 	local to=${1:-gsi-logs} from name n=0
 	find_phone
 	mkdir -p "$to"
-	for from in /data/local/tmp/darwin/start.log /data/local/tmp/darwin/console.log /data/local/tmp/darwin/console.1.log \
-		/metadata/darwin/boot.log /metadata/darwin/boot.log.1; do
+	# (/metadata's ends of the logs first: the GSI's own, whole, take their place where the GSI runs)
+	for from in /metadata/darwin/logcat.log.1 /metadata/darwin/logcat.log /metadata/darwin/start.log \
+		/metadata/darwin/install.log /metadata/darwin/console.log /metadata/darwin/prev-logcat.log.1 \
+		/metadata/darwin/prev-logcat.log /metadata/darwin/prev-start.log /metadata/darwin/prev-install.log \
+		/metadata/darwin/prev-console.log /data/local/tmp/darwin/install.log \
+		/data/local/tmp/darwin/start.log /data/local/tmp/darwin/console.log /data/local/tmp/darwin/console.1.log \
+		/metadata/darwin/boot.log.first /metadata/darwin/boot.log /metadata/darwin/boot.log.1; do
 		name=${from##*/}
 		if as_root "cat $from" < /dev/null > "$to/$name.part" 2> /dev/null && [ -s "$to/$name.part" ]; then
 			mv -f "$to/$name.part" "$to/$name"

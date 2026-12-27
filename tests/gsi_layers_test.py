@@ -126,8 +126,9 @@ class Layers(unittest.TestCase):
     def google(self, **more):
         """a system.img of Google's, as far as mkgsi.sh looks at one"""
         text = {'/system/build.prop': 'ro.adb.secure=1\nro.secure=1\nro.build.id=X\n', '/system/bin/secilc': 'aosp',
-                '/system/bin/surfaceflinger': 'sf', '/system/etc/selinux/plat_sepolicy.cil': '(type init)\n',
-                '/system/etc/init/hw/init.rc': 'on init\n    exec_start apexd-bootstrap\n    start x\n',
+                '/system/bin/surfaceflinger': 'sf', '/system/etc/selinux/plat_sepolicy.cil': '(type init)\n(type ion_device)\n',
+                '/system/etc/selinux/plat_file_contexts': '/dev/binder\tu:object_r:binder_device:s0\n',
+                '/system/etc/init/hw/init.rc': 'on init\n    exec_start apexd-bootstrap\n    start x\non early-fs\n    start vold\n',
                 '/system/etc/init/netbpfload.rc': NETBPFLOAD, '/system/etc/init/bootanim.rc': 'service bootanim\n',
                 '/system/etc/init/surfaceflinger.rc': 'service surfaceflinger /system/bin/surfaceflinger\n    class core\n',
                 '/system/system_ext/etc/gsi/init.vndk-nodef.rc': 'reboot\n', **more}
@@ -210,7 +211,7 @@ class Layers(unittest.TestCase):
 
     def test_start_sh_uses_what_is_there(self):
         """the paths of the machine start.sh and darwin.rc give are the table's (or what mkgsi.sh puts itself)"""
-        paths = {r[2] for r in table()} | {'/system/darwin/start.sh'}
+        paths = {r[2] for r in table()} | {f'/system/darwin/{f}.sh' for f in ('start', 'fstab', 'logs')}
         text = (GSI / 'image/start.sh').read_text() + (GSI / 'image/darwin.rc').read_text()
         code = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
         self.assertIn('H=/system/darwin', code)
@@ -368,6 +369,8 @@ class Layers(unittest.TestCase):
         self.assertEqual(text['/system/darwin/start.sh'], (GSI / 'image/start.sh').read_text())
         rc = text['/system/etc/init/hw/init.rc']
         self.assertRegex(rc, r'    start darwin-kmsg\n    exec_start apexd-bootstrap\n    start x\n')
+        # (before vold, which reads the fstab itself)
+        self.assertRegex(rc, r'on early-fs\n    # .*\n    exec u:r:darwin:s0 root root -- /system/bin/sh /system/darwin/fstab.sh\n    start vold\n$')
         net = text['/system/etc/init/netbpfload.rc'].splitlines()
         self.assertEqual(len(net), 5)
         self.assertTrue(all(line.startswith('    # ') for line in net[1:]), net)
@@ -377,6 +380,56 @@ class Layers(unittest.TestCase):
         self.assertNotIn('/system/etc/init/bootanim.rc', text)
         self.assertIn((GSI / 'image/darwin.cil').read_text(), text['/system/etc/selinux/plat_sepolicy.cil'])
         self.assertIn('com.android.build.system.os_version:17', raw['footer'])
+
+    def test_the_label_of_ion(self):
+        self.fakes()
+        path, ion = '/system/etc/selinux/plat_file_contexts', '/dev/ion\tu:object_r:ion_device:s0\n'
+        out, second, m, script = self.tmp / 'gsi.img', self.tmp / 'second.img', self.machine(), GSI / 'image/mkgsi.sh'
+        self.run_(bash(), script, self.google(), out, m)
+        text, raw = self.image(out)
+        self.assertTrue(text[path].startswith('/dev/binder\t') and text[path].endswith('\n' + ion), text[path])
+        self.assertEqual(raw['files'][path]['label'], 'u:object_r:file_contexts_file:s0')
+        # an update adds it to an image made without it, and once
+        old = json.loads(out.read_text())
+        old['files'][path]['data'] = base64.b64encode(b'/dev/binder x\n').decode()
+        out.write_text(json.dumps(old))
+        self.assertIn(path + ' changes', self.run_(bash(), script, out, second, m, UPDATE='1'))
+        self.assertEqual(self.image(second)[0][path].count(ion), 1)
+        self.assertNotIn(path + ' changes', self.run_(bash(), script, second, out, m, UPDATE='1'))
+        # a base with the line, or without the type, stays as it is
+        for more in ({path: ion}, {'/system/etc/selinux/plat_sepolicy.cil': '(type init)\n'}):
+            base = self.google(**more)
+            self.run_(bash(), script, base, out, m)
+            self.assertEqual(self.image(out)[0][path], self.image(base)[0][path])
+
+    def test_apexes_an_older_linux_does_not_mount(self):
+        """EROFS that 5.4 does not mount is left out, or stops the build; EROFS that 4.19 does not is told of; ext4 is neither"""
+        self.fakes()
+        # (the google() of these tests holds text, so an APEX is one here by its name, and this unzip knows its payload)
+        unzip = self.bin / 'unzip'
+        unzip.write_text(f'''#!{sys.executable}
+import struct, sys
+kind = open(sys.argv[2]).read()
+if kind == 'ext4': sys.stdout.buffer.write(bytes(1080) + b'\\x53\\xef' + bytes(4096))
+else: sys.stdout.buffer.write(bytes(1024) + struct.pack('<I', 0xe0f5e1e2) + bytes(76) + struct.pack('<I', int(kind)) + bytes(4096))
+''')
+        unzip.chmod(0o755)
+        out, script = self.tmp / 'gsi.img', GSI / 'image/mkgsi.sh'
+        virt, art, runtime = (f'/system/apex/com.android.{n}.apex' for n in ('virt', 'art', 'runtime'))
+
+        said = self.run_(bash(), script, self.google(**{virt: '3', art: 'ext4', runtime: 'ext4'}), out, self.machine())
+        self.assertIn(f'left out {virt} (EROFS with features 3', said)
+        self.assertNotIn('4.19', said)
+        text, _ = self.image(out)
+        self.assertNotIn(virt, text)
+        self.assertIn(art, text)
+
+        for features in ('0', '1'):
+            said = self.run_(bash(), script, self.google(**{art: features, runtime: 'ext4'}), out, self.machine())
+            self.assertRegex(said, r'1 APEXes of system\.img are EROFS .*art.*does not start on 4\.19')
+            self.assertIn(art, self.image(out)[0])
+
+        self.assertIn('it is needed', self.run_(bash(), script, self.google(**{runtime: '3'}), out, self.machine(), ok=False))
 
     def test_a_finished_image_is_read_back(self):
         self.fakes()
