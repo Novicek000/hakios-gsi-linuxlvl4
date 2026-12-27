@@ -16,9 +16,8 @@ from files you have, or the phone downloads iOS from Apple itself.
 | System | A custom ROM of Android 17, rooted with Magisk, with TWRP |
 | Image | `HackiOS-GSI-4.19-v4-arm64.img.xz`, installed with DSU Sideloader |
 
-Seen on it: the image starts, the installer is on the screen and is used by touch, Wi-Fi connects, iOS downloads, and `adb`
-works. Not confirmed yet: iOS's own start, the GPU, sound, Bluetooth and the camera. Other phones with Linux 4.19 have not
-been tried.
+**iOS starts on it.** The installer, touch, Wi-Fi, the download of iOS and `adb` work too. Not confirmed yet: the GPU, sound,
+Bluetooth and the camera. Other phones with Linux 4.19 have not been tried.
 
 ## What the 4.19 patches do
 

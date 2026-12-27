@@ -7,8 +7,8 @@ in the image, so it can be given to others; the one with iOS in it cannot.
 Where it stands, 2026-12-26: on a POCO X5 Pro, in its own Android, `darwin-setup` has read iOS 27.2 (24B119) from Apple's
 server for 25 seconds (625 MB), was killed, went on from the IPSW's file and made a volume whose every sum is right, 181 seconds
 in all. `darwin-installer` has shown its screens on that phone's panel, taken touches and found the networks around. The
-image itself runs on a Mi 10T (Linux 4.19) since then: the installer, Wi-Fi and the download work there. iOS's own start
-after it is not confirmed yet.
+image itself runs on a Mi 10T (Linux 4.19) since then: the installer, Wi-Fi and the download work there, and iOS starts
+after them.
 
 ## For who installs it
 
